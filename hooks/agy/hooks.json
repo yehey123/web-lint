@@ -1,0 +1,17 @@
+{
+  "web-lint": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONPATH=/Users/yehey/projects/web-lint/src python3 -m web_lint hook --target agy",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

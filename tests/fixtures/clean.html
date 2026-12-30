@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clean sample</title>
+<style>
+:root { --space-tight: 4px; --space-default: 8px; --space-section: 16px; }
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #161618; --surface: #24242a; --ink: #f2f2f5; --muted: #a6a6b2;
+  --primary: #A89CD6; --primary-ink: #161618; --secondary: #3c3c48; --secondary-ink: #f2f2f5;
+  --accent: #8f8fa0; --cta-bg: #ff9f5a; --cta-ink: #161618;
+}
+:root[data-mode="light"] {
+  color-scheme: light;
+  --bg: #fbfbfd; --surface: #f1f1f5; --ink: #1a1a1f; --muted: #5b5b66;
+  --primary: #2b5fb8; --primary-ink: #ffffff; --secondary: #4a4a55; --secondary-ink: #ffffff;
+  --accent: #6a5fa8; --cta-bg: #1f5fbf; --cta-ink: #ffffff;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); }
+.hero { padding: 48px 16px; background: var(--surface); }
+.hero h1 { font-size: 40px; margin-bottom: 32px; color: var(--ink); }
+.card { padding: 16px; margin-bottom: 8px; gap: 8px; background: var(--surface); color: var(--muted); }
+[data-cta="primary"] { background: var(--cta-bg); color: var(--cta-ink); padding: 8px 16px; border-radius: 8px; display: inline-block; }
+</style>
+</head>
+<body>
+<main>
+<section class="hero">
+<h1>Clean page</h1>
+<p>A small sample page.</p>
+<a href="#" data-cta="primary">Get started</a>
+</section>
+<section class="card">
+<p>Card text.</p>
+</section>
+</main>
+</body>
+</html>

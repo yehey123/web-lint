@@ -1,0 +1,4 @@
+{
+  "name": "web-lint",
+  "description": "PostToolUse hook blocking HTML and CSS violations in opted-in web files."
+}

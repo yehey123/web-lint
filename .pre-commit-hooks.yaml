@@ -1,0 +1,4 @@
+- id: web-lint
+  name: web-lint (check HTML and CSS)
+  entry: web-lint check
+  language: python
