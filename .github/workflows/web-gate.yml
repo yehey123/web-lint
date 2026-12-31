@@ -35,7 +35,7 @@ jobs:
         run: mypy src
 
   web-gate:
-    if: github.event_name == 'workflow_call'
+    if: github.repository != 'yehey123/web-lint'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
@@ -49,9 +49,9 @@ jobs:
       - name: Run web-lint
         run: |
           set -euo pipefail
-          ARGS="check ${{ inputs.paths }} --format github"
+          ARGS=(check "${{ inputs.paths }}" --format github)
           if [ "${{ inputs.mode }}" = "diff" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch origin "${{ github.base_ref }}" --depth=1 || true
-            ARGS="$ARGS --diff origin/${{ github.base_ref }}"
+            ARGS+=(--diff "origin/${{ github.base_ref }}")
           fi
-          web-lint "$ARGS"
+          web-lint "${ARGS[@]}"
