@@ -34,3 +34,15 @@ warn_unused_configs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.py-lint]
+size_exceptions = ["src/web_lint/cli.py", "src/web_lint/color.py", "src/web_lint/css.py", "src/web_lint/rules.py", "src/web_lint/rules_color_ext.py", "src/web_lint/rules_dist_audit.py", "src/web_lint/rules_icons_nav.py", "src/web_lint/rules_type_flow.py"]
+layout = "src"
+
+[[tool.py-lint.layers]]
+path_glob = "src/web_lint/[!_]*.py"
+forbid_imports = ["web_lint.cli"]
+
+[[tool.py-lint.layers]]
+path_glob = "src/web_lint/models.py"
+forbid_imports = ["web_lint.rules"]
