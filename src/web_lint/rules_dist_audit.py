@@ -288,6 +288,33 @@ def _check_lnk_ast(
             _check_asset_budget(path, droot, el, cfg, rep)
 
 
+_BARE_URL_RE = re.compile(r"(?:https?://[^\s<>]+|github\.com/[\w.-]+(?:/[\w.-]+)*)")
+_URL_OVERRIDE_RE = re.compile(
+    r"color\s*:\s*(?:var\(--ink\)|#fff(?:fff)?|white|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))",
+    re.IGNORECASE,
+)
+
+
+def _check_lnk002(html_doc: HtmlDoc, rep: _Reporter) -> None:
+    skip_tags = frozenset({"a", "code", "pre", "script", "style"})
+    for el in html_doc.elements:
+        if el.tag == "a":
+            cls = el.attrs.get("class", "").split()
+            is_url_link = "url-link" in cls or bool(_BARE_URL_RE.search(el.text))
+            if is_url_link and _URL_OVERRIDE_RE.search(el.attrs.get("style", "")):
+                rep.add(el.line, 1, "LNK002", "URL link overrides color to neutral --ink/white")
+            continue
+        if el.tag in skip_tags:
+            continue
+        if el.text and _BARE_URL_RE.search(el.text):
+            rep.add(
+                el.line,
+                1,
+                "LNK002",
+                "Bare unlinked URL in visible text; wrap in <a class='url-link'>",
+            )
+
+
 def check_dist_audit(
     path: Path,
     html_doc: HtmlDoc,
@@ -302,3 +329,4 @@ def check_dist_audit(
     _check_sec(path, html_doc, is_dist, cfg, rep)
     _check_slp_prf(html_doc, rep)
     _check_lnk_ast(path, html_doc, is_dist, cfg, rep)
+    _check_lnk002(html_doc, rep)

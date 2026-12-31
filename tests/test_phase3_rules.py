@@ -154,3 +154,20 @@ def test_sec001_job_grade_and_lay004_lay005(tmp_path: Path) -> None:
     p.write_text(html, encoding="utf-8")
     rules = {d.rule for d in check_file(p)}
     assert {"SEC001", "LAY004", "LAY005"} <= rules
+
+
+def test_nav005_clr013_lnk002(tmp_path: Path) -> None:
+    rules = _rules(
+        tmp_path,
+        "<style>"
+        ".rule-badge.pass { background: var(--ok); color: #10B981; }"
+        "</style>"
+        "<nav><a aria-current='page'>Overview</a></nav>"
+        "<main>"
+        "<span id='stage-view-label'>Overview</span>"
+        "<p>See github.com/yehey123/lint-index for details</p>"
+        "<a class='url-link' href='https://github.com/yehey123/lint-index' style='color: #ffffff'>"
+        "github.com/yehey123/lint-index</a>"
+        "</main>",
+    )
+    assert {"NAV005", "CLR013", "LNK002"} <= rules

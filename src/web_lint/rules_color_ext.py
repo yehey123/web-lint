@@ -204,10 +204,52 @@ def _check_clr008(doc: Doc, model: _Model, rep: _Reporter) -> None:
             _check_decl_clr008(decl, rep)
 
 
+_CLR013_SEL_RE = re.compile(
+    r"(?:\.(?:pass|is-pass|status-pass|badge-pass)\b|\[data-status\s*=\s*['\"]pass['\"]\])",
+    re.IGNORECASE,
+)
+_CLR013_TOKENS = frozenset({"--ok", "--success", "--cta-bg", "--pass-bg", "--pass-ink"})
+
+
+def _check_clr013_decl(decl: Decl, rep: _Reporter) -> None:
+    if decl.prop not in _CLR008_PROPS and decl.prop != "border-color":
+        return
+    for var_m in _VAR_RE.finditer(decl.value):
+        if var_m.group(1) in _CLR013_TOKENS:
+            rep.add(
+                decl.line,
+                decl.col,
+                "CLR013",
+                f"Pass state styled with chromatic token {var_m.group(1)}",
+            )
+            return
+    for lit_m in _COLOR_LIT_RE.finditer(decl.value):
+        parsed = parse_color(lit_m.group(0))
+        if parsed is not None:
+            _, c, _ = oklch_lch(parsed)
+            if c > 0.04:
+                rep.add(
+                    decl.line,
+                    decl.col,
+                    "CLR013",
+                    f"Pass state styled with chromatic color (C={c:.3f} > 0.04)",
+                )
+                return
+
+
+def _check_clr013(doc: Doc, rep: _Reporter) -> None:
+    for rule in doc.rules:
+        if not _CLR013_SEL_RE.search(rule.selector):
+            continue
+        for decl in rule.decls:
+            _check_clr013_decl(decl, rep)
+
+
 def check_color_ext(doc: Doc, model: _Model, rep: _Reporter) -> None:
-    """Run CLR001-CLR004 and CLR006-CLR008 checks."""
+    """Run CLR001-CLR004, CLR006-CLR008, and CLR013 checks."""
     for mode, scope in model.modes.items():
         _check_mode_tokens(mode, scope, model.root, rep)
         _check_clr006(mode, scope, model.root, rep)
         _check_clr007(mode, scope, model.root, rep)
     _check_clr008(doc, model, rep)
+    _check_clr013(doc, rep)

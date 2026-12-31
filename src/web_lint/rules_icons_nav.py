@@ -157,9 +157,36 @@ def _check_nav004(doc: Doc, rep: _Reporter) -> None:
                 )
 
 
+def _nav_active_labels(html_doc: HtmlDoc) -> set[str]:
+    labels: set[str] = set()
+    for el in html_doc.elements:
+        is_active = (
+            el.attrs.get("aria-current") == "page" or el.attrs.get("aria-selected") == "true"
+        )
+        if is_active:
+            txt = " ".join(el.text.split()).lower()
+            if txt:
+                labels.add(txt)
+    return labels
+
+
+def _check_nav005(html_doc: HtmlDoc, rep: _Reporter) -> None:
+    nav_active = _nav_active_labels(html_doc)
+    for el in html_doc.elements:
+        el_id = el.attrs.get("id", "")
+        if el_id == "stage-view-label" or "data-view-label" in el.attrs:
+            rep.add(el.line, 1, "NAV005", "Redundant view-label echo inside <main>")
+            continue
+        if "stage-title" in el.attrs.get("class", "").split():
+            txt = " ".join(el.text.split()).lower()
+            if txt and txt in nav_active:
+                rep.add(el.line, 1, "NAV005", "Topbar title echoes active <nav> label")
+
+
 def check_icons_nav(doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
-    """Run ICO001-ICO006 and NAV001-NAV004 checks."""
+    """Run ICO001-ICO006 and NAV001-NAV005 checks."""
     _check_svgs(html_doc, rep)
     _check_controls(html_doc, rep)
     _check_nav(html_doc, full_doc, rep)
     _check_nav004(doc, rep)
+    _check_nav005(html_doc, rep)
