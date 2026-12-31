@@ -108,10 +108,25 @@ def _check_controls(html_doc: HtmlDoc, rep: _Reporter) -> None:
             rep.add(el.line, el.col, "ICO006", f"Unicode emoji disallowed inside <{el.tag}>")
 
 
-def _check_nav(html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
+def _has_active_nav_item(el: HtmlElement, is_astro: bool) -> bool:
+    cur = el.attrs.get("aria-current")
+    sel = el.attrs.get("aria-selected")
+    if cur == "page" or sel == "true":
+        return True
+    if is_astro:
+        return (cur is not None and cur.startswith("{")) or (
+            sel is not None and sel.startswith("{")
+        )
+    return False
+
+
+def _check_nav(html_doc: HtmlDoc, full_doc: bool, rep: _Reporter, is_astro: bool = False) -> None:
     toggles = [el for el in html_doc.elements if _is_rail_toggle(el)]
     for t in toggles:
-        if t.attrs.get("aria-expanded") not in ("true", "false"):
+        aria_exp = t.attrs.get("aria-expanded")
+        if is_astro and aria_exp is not None and aria_exp.startswith("{"):
+            continue
+        if aria_exp not in ("true", "false"):
             rep.add(t.line, t.col, "NAV002", 'rail toggle must declare aria-expanded="true|false"')
     if full_doc and toggles and not any(_is_brand_mark(el) for el in html_doc.elements):
         rep.add(
@@ -128,10 +143,7 @@ def _check_nav(html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
             for el in html_doc.elements
             if el.tag in ("a", "button") and any(pa is primary_nav.attrs for pa in el.parent_attrs)
         ]
-        if nav_items and not any(
-            it.attrs.get("aria-current") == "page" or it.attrs.get("aria-selected") == "true"
-            for it in nav_items
-        ):
+        if nav_items and not any(_has_active_nav_item(it, is_astro) for it in nav_items):
             rep.add(
                 primary_nav.line,
                 primary_nav.col,
@@ -183,10 +195,12 @@ def _check_nav005(html_doc: HtmlDoc, rep: _Reporter) -> None:
                 rep.add(el.line, 1, "NAV005", "Topbar title echoes active <nav> label")
 
 
-def check_icons_nav(doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
+def check_icons_nav(
+    doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter, is_astro: bool = False
+) -> None:
     """Run ICO001-ICO006 and NAV001-NAV005 checks."""
     _check_svgs(html_doc, rep)
     _check_controls(html_doc, rep)
-    _check_nav(html_doc, full_doc, rep)
+    _check_nav(html_doc, full_doc, rep, is_astro=is_astro)
     _check_nav004(doc, rep)
     _check_nav005(html_doc, rep)

@@ -105,13 +105,13 @@ def _check_seo(
         _check_seo_el(el, cfg, rep)
 
 
-def _check_a11y_doc(html_doc: HtmlDoc, rep: _Reporter) -> None:
+def _check_a11y_doc(html_doc: HtmlDoc, rep: _Reporter, is_astro_layout: bool = False) -> None:
     html_els = [el for el in html_doc.elements if el.tag == "html"]
     if not html_els or not html_els[0].attrs.get("lang", "").strip():
         rep.add(1, 1, "A11Y001", '<html lang="..."> is required')
     if not any(el.tag == "main" for el in html_doc.elements):
         rep.add(1, 1, "A11Y004", "<main> landmark is required")
-    if not any(el.tag == "h1" for el in html_doc.elements):
+    if not is_astro_layout and not any(el.tag == "h1" for el in html_doc.elements):
         rep.add(1, 1, "A11Y002", "<h1> is required in full document")
     prev_level = 0
     for el in html_doc.elements:
@@ -122,9 +122,11 @@ def _check_a11y_doc(html_doc: HtmlDoc, rep: _Reporter) -> None:
             prev_level = lvl
 
 
-def _check_a11y(html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
+def _check_a11y(
+    html_doc: HtmlDoc, full_doc: bool, rep: _Reporter, is_astro_layout: bool = False
+) -> None:
     if full_doc:
-        _check_a11y_doc(html_doc, rep)
+        _check_a11y_doc(html_doc, rep, is_astro_layout=is_astro_layout)
     for el in html_doc.elements:
         if el.tag == "img" and "alt" not in el.attrs:
             rep.add(el.line, el.col, "A11Y003", "<img> must have an alt attribute")
@@ -296,7 +298,7 @@ _URL_OVERRIDE_RE = re.compile(
 
 
 def _check_lnk002(html_doc: HtmlDoc, rep: _Reporter) -> None:
-    skip_tags = frozenset({"a", "code", "pre", "script", "style"})
+    skip_tags = frozenset({"a", "code", "pre", "script", "style", "head", "html"})
     for el in html_doc.elements:
         if el.tag == "a":
             cls = el.attrs.get("class", "").split()
@@ -304,7 +306,7 @@ def _check_lnk002(html_doc: HtmlDoc, rep: _Reporter) -> None:
             if is_url_link and _URL_OVERRIDE_RE.search(el.attrs.get("style", "")):
                 rep.add(el.line, 1, "LNK002", "URL link overrides color to neutral --ink/white")
             continue
-        if el.tag in skip_tags:
+        if el.tag in skip_tags or any(pt in skip_tags for pt in el.parent_tags):
             continue
         if el.text and _BARE_URL_RE.search(el.text):
             rep.add(
@@ -322,10 +324,11 @@ def check_dist_audit(
     is_dist: bool,
     cfg: LintConfig,
     rep: _Reporter,
+    is_astro_layout: bool = False,
 ) -> None:
     """Run SEO, A11Y, SEC, SLP, PRF, LNK, and AST checks."""
     _check_seo(path, html_doc, full_doc, is_dist, cfg, rep)
-    _check_a11y(html_doc, full_doc, rep)
+    _check_a11y(html_doc, full_doc, rep, is_astro_layout=is_astro_layout)
     _check_sec(path, html_doc, is_dist, cfg, rep)
     _check_slp_prf(html_doc, rep)
     _check_lnk_ast(path, html_doc, is_dist, cfg, rep)

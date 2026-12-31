@@ -201,6 +201,7 @@ def _check_flw(
     full_doc: bool,
     cfg: LintConfig,
     rep: _Reporter,
+    is_astro_layout: bool = False,
 ) -> None:
     has_main = any(el.tag == "main" for el in html_doc.elements)
     navs = [el for el in html_doc.elements if el.tag == "nav"]
@@ -209,6 +210,7 @@ def _check_flw(
     has_profile = _has_profile_links(html_doc)
     if (
         full_doc
+        and not is_astro_layout
         and has_main
         and navs
         and not has_cta
@@ -240,4 +242,7 @@ def check_type_flow(
     _check_typ_css(doc, rep)
     if html_doc is not None:
         _check_typ_html(path, html_doc, is_dist, rep)
-        _check_flw(html_doc, full_doc, cfg, rep)
+        is_astro_layout = path.suffix.lower() == ".astro" and any(
+            el.tag == "slot" for el in html_doc.elements
+        )
+        _check_flw(html_doc, full_doc, cfg, rep, is_astro_layout=is_astro_layout)
