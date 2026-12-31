@@ -171,3 +171,19 @@ def test_nav005_clr013_lnk002(tmp_path: Path) -> None:
         "</main>",
     )
     assert {"NAV005", "CLR013", "LNK002"} <= rules
+
+
+def test_flw001_require_primary_cta(tmp_path: Path) -> None:
+    """Verify FLW001 allows zero-CTA profile links by default and enforces CTA when configured."""
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
+    body = (
+        '<nav><a href="#overview">Overview</a></nav>'
+        '<a href="https://github.com/yehey123">GitHub</a>'
+        '<a href="https://linkedin.com/in/yehey">LinkedIn</a>'
+        '<div data-panel="1"></div>'
+    )
+    html = _doc(body)
+    assert "FLW001" not in _rules(tmp_path, html)
+    assert "FLW002" not in _rules(tmp_path, html)
+    (tmp_path / "web-lint.toml").write_text("require_primary_cta = true\n", encoding="utf-8")
+    assert "FLW001" in _rules(tmp_path, html)

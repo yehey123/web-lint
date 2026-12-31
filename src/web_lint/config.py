@@ -21,6 +21,7 @@ class LintConfig:
     max_css_bytes: int = 65536
     max_image_bytes: int = 256000
     allow_noindex: bool = False
+    require_primary_cta: bool = False
 
 
 def _find_config_file(path: Path) -> Path | None:
@@ -55,6 +56,7 @@ def load_config(path: Path) -> LintConfig:
         max_css_bytes=int(data.get("max_css_bytes", 65536)),
         max_image_bytes=int(data.get("max_image_bytes", 256000)),
         allow_noindex=bool(data.get("allow_noindex", False)),
+        require_primary_cta=bool(data.get("require_primary_cta", False)),
     )
 
 

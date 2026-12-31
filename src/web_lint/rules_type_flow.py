@@ -185,6 +185,17 @@ def _check_nav_priority(
             )
 
 
+def _has_profile_links(html_doc: HtmlDoc) -> bool:
+    return any(
+        el.tag == "a"
+        and any(
+            tok in el.attrs.get("href", "").lower()
+            for tok in ("github.com", "linkedin.com", "mailto:")
+        )
+        for el in html_doc.elements
+    )
+
+
 def _check_flw(
     html_doc: HtmlDoc,
     full_doc: bool,
@@ -194,15 +205,24 @@ def _check_flw(
     has_main = any(el.tag == "main" for el in html_doc.elements)
     navs = [el for el in html_doc.elements if el.tag == "nav"]
     ctas = [el for el in html_doc.elements if el.attrs.get("data-cta") == "primary"]
-    if full_doc and has_main and navs and not ctas:
+    has_cta = bool(ctas)
+    has_profile = _has_profile_links(html_doc)
+    if (
+        full_doc
+        and has_main
+        and navs
+        and not has_cta
+        and (cfg.require_primary_cta or not has_profile)
+    ):
         rep.add(
             navs[0].line,
             navs[0].col,
             "FLW001",
             'doc with <main> and <nav> needs [data-cta="primary"]',
         )
+    has_shell_action = has_cta or (bool(navs) and has_profile)
     for el in html_doc.elements:
-        _check_flw_el(el, bool(ctas), html_doc.ids, rep)
+        _check_flw_el(el, has_shell_action, html_doc.ids, rep)
     if navs:
         _check_nav_priority(html_doc, navs[0], ctas, cfg, rep)
 
