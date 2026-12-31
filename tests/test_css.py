@@ -14,9 +14,7 @@ def _write(tmp_path: Path, name: str, text: str) -> Path:
 
 
 def test_style_decl_exact_line_and_col(tmp_path: Path) -> None:
-    html = (
-        "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { color: red; }\n</style>\n</head>\n"
-    )
+    html = "<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { color: red; }\n</style>\n</head>\n"
     doc = load(_write(tmp_path, "page.html", html))
     assert doc.is_html is True
     assert doc.rules == (
@@ -60,8 +58,8 @@ def test_markup_inside_script_ignored(tmp_path: Path) -> None:
     html = (
         "<p>\n"
         "<script>\n"
-        "var s = \"<style>p { color: red; }</style>\";\n"
-        "document.write('<a data-cta=\"primary\" style=\"color: red\">')\n"
+        'var s = "<style>p { color: red; }</style>";\n'
+        'document.write(\'<a data-cta="primary" style="color: red">\')\n'
         "</script>\n"
         "</p>\n"
     )
@@ -109,6 +107,6 @@ def test_malformed_css_does_not_raise(tmp_path: Path) -> None:
 
 
 def test_malformed_html_style_does_not_raise(tmp_path: Path) -> None:
-    html = "<style>.a { color: red\n<div style=\"}{;\">"
+    html = '<style>.a { color: red\n<div style="}{;">'
     doc = load(_write(tmp_path, "bad.html", html))
     assert isinstance(doc, Doc)

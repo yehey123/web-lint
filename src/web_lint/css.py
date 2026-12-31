@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 
-HTML_SUFFIXES = frozenset({".html", ".htm"})
-SUPPORTED_SUFFIXES = frozenset({".html", ".htm", ".css"})
+HTML_SUFFIXES = frozenset({".html", ".htm", ".astro"})
+SUPPORTED_SUFFIXES = frozenset({".html", ".htm", ".astro", ".css"})
 _CONTAINER_AT = frozenset({"media", "supports", "layer", "container", "document"})
 _COMMENT_RE = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
 _IMPORTANT_RE = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
@@ -74,7 +74,7 @@ def _blank_comments(text: str) -> str:
 class _Frame:
     """One open block while scanning CSS. Only rule frames collect declarations."""
 
-    kind: str  # "rule", "container" (transparent at-rule), or "skip" (ignored at-rule)
+    kind: str
     selector: str
     sel_offset: int
     chunks: list[tuple[int, str]] = field(default_factory=list)
@@ -113,16 +113,87 @@ def _build_rule(frame: _Frame, loc: _Locator) -> Rule:
     return Rule(selector=frame.selector, decls=tuple(decls), line=line)
 
 
+def _classify_frame(prelude: str, parent_kind: str) -> tuple[str, str, int]:
+    """Return (kind, trimmed_selector, leading_whitespace_len) for a CSS block prelude."""
+    stripped = prelude.lstrip()
+    leading = len(prelude) - len(stripped)
+    if parent_kind == "skip":
+        kind = "skip"
+    elif stripped.startswith("@"):
+        match = _AT_NAME_RE.match(stripped)
+        name = match.group(1).lower() if match else ""
+        kind = "container" if name in _CONTAINER_AT else "skip"
+    else:
+        kind = "rule"
+    return kind, prelude.strip(), leading
+
+
+def _close_frame(
+    stack: list[_Frame],
+    rules: list[Rule],
+    offset: int,
+    chunk: str,
+    loc: _Locator,
+) -> None:
+    """Pop one frame from *stack*, append *chunk*, and emit a Rule if it is a rule frame."""
+    if not stack:
+        return
+    frame = stack.pop()
+    frame.add(offset, chunk)
+    if frame.kind == "rule":
+        rules.append(_build_rule(frame, loc))
+
+
+def _open_frame(stack: list[_Frame], prelude: str, offset: int) -> None:
+    parent_kind = stack[-1].kind if stack else "root"
+    kind, selector, leading = _classify_frame(prelude, parent_kind)
+    stack.append(_Frame(kind, selector, offset + leading))
+
+
+@dataclass(slots=True)
+class _BlockState:
+    text: str
+    base: int
+    loc: _Locator
+    stack: list[_Frame] = field(default_factory=list)
+    rules: list[Rule] = field(default_factory=list)
+    seg_start: int = 0
+    paren_depth: int = 0
+
+
+def _step_block_char(ch: str, i: int, state: _BlockState) -> None:
+    if ch in "()":
+        state.paren_depth = state.paren_depth + 1 if ch == "(" else max(state.paren_depth - 1, 0)
+        return
+    if ch == ";" and state.paren_depth == 0:
+        if state.stack:
+            state.stack[-1].add(state.base + state.seg_start, state.text[state.seg_start : i])
+        state.seg_start = i + 1
+        return
+    if ch == "{":
+        _open_frame(state.stack, state.text[state.seg_start : i], state.base + state.seg_start)
+        state.seg_start = i + 1
+        state.paren_depth = 0
+        return
+    if ch == "}":
+        _close_frame(
+            state.stack,
+            state.rules,
+            state.base + state.seg_start,
+            state.text[state.seg_start : i],
+            state.loc,
+        )
+        state.seg_start = i + 1
+        state.paren_depth = 0
+
+
 def _parse_block(text: str, base: int, loc: _Locator) -> list[Rule]:
     """Scan CSS *text* whose first character sits at absolute offset *base*.
 
     Emits only innermost style rules. Malformed input never raises: stray closing braces
     are ignored and unclosed blocks are closed at end of input.
     """
-    rules: list[Rule] = []
-    stack: list[_Frame] = []
-    seg = 0  # start of the current segment (since the last ; { or })
-    depth = 0  # parenthesis depth inside the current segment
+    state = _BlockState(text=text, base=base, loc=loc)
     quote = ""
     i = 0
     n = len(text)
@@ -132,50 +203,16 @@ def _parse_block(text: str, base: int, loc: _Locator) -> list[Rule]:
             i += 2
             continue
         if quote:
-            if ch == quote or ch == "\n":
-                quote = ""
+            quote = "" if ch in (quote, "\n") else quote
         elif ch in "\"'":
             quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(depth - 1, 0)
-        elif ch == ";" and depth == 0:
-            if stack:
-                stack[-1].add(base + seg, text[seg:i])
-            seg = i + 1
-        elif ch == "{":
-            prelude = text[seg:i]
-            stripped = prelude.lstrip()
-            parent = stack[-1].kind if stack else "root"
-            if parent == "skip":
-                kind = "skip"
-            elif stripped.startswith("@"):
-                match = _AT_NAME_RE.match(stripped)
-                name = match.group(1).lower() if match else ""
-                kind = "container" if name in _CONTAINER_AT else "skip"
-            else:
-                kind = "rule"
-            sel_offset = base + seg + (len(prelude) - len(stripped))
-            stack.append(_Frame(kind, prelude.strip(), sel_offset))
-            seg = i + 1
-            depth = 0
-        elif ch == "}":
-            if stack:
-                frame = stack.pop()
-                frame.add(base + seg, text[seg:i])
-                if frame.kind == "rule":
-                    rules.append(_build_rule(frame, loc))
-            seg = i + 1
-            depth = 0
+        else:
+            _step_block_char(ch, i, state)
         i += 1
-    while stack:
-        frame = stack.pop()
-        frame.add(base + seg, text[seg:])
-        seg = n
-        if frame.kind == "rule":
-            rules.append(_build_rule(frame, loc))
-    return rules
+    while state.stack:
+        _close_frame(state.stack, state.rules, base + state.seg_start, text[state.seg_start :], loc)
+        state.seg_start = n
+    return state.rules
 
 
 def _inline_rule(style: str, line: int, col: int) -> Rule:
@@ -194,7 +231,7 @@ class _HtmlScanner(HTMLParser):
     def __init__(self, loc: _Locator) -> None:
         super().__init__(convert_charrefs=False)
         self._loc = loc
-        self.blocks: list[tuple[int, int]] = []  # absolute (start, end) of <style> text
+        self.blocks: list[tuple[int, int]] = []
         self.inline: list[tuple[int, int, str]] = []
         self.ctas: list[tuple[int, int]] = []
         self.open_start: int | None = None
@@ -222,9 +259,25 @@ def _sorted(rules: list[Rule]) -> tuple[Rule, ...]:
     return tuple(sorted(rules, key=lambda r: r.line))
 
 
+def _blank_astro_frontmatter(source: str) -> str:
+    """Replace leading Astro --- ... --- frontmatter with spaces, preserving newlines."""
+    lines = source.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        return source
+    for idx in range(1, len(lines)):
+        if lines[idx].rstrip("\r\n") == "---":
+            blanked = [
+                "".join("\n" if ch == "\n" else " " for ch in line) for line in lines[: idx + 1]
+            ]
+            return "".join(blanked) + "".join(lines[idx + 1 :])
+    return source
+
+
 def load(path: Path) -> Doc:
     """Load *path* and return its style rules and CTA markers."""
     source = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix.lower() == ".astro":
+        source = _blank_astro_frontmatter(source)
     loc = _Locator(source)
     if path.suffix.lower() not in HTML_SUFFIXES:
         css_rules = _parse_block(_blank_comments(source), 0, loc)

@@ -1,0 +1,140 @@
+"""Unit tests for Phase 3 rule families and web-lint.toml config."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from web_lint.rules import check_file
+
+
+def _rules(tmp_path: Path, html: str, rel: str = "index.html") -> set[str]:
+    p = tmp_path / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(html, encoding="utf-8")
+    return {f.rule for f in check_file(p)}
+
+
+def _doc(body: str, css: str = "", head: str = "") -> str:
+    return (
+        f'<!DOCTYPE html>\n<html lang="en">\n<head><title>T</title>{head}'
+        f"<style>{css}</style></head>\n<body><main><h1>H</h1>{body}</main></body>\n</html>\n"
+    )
+
+
+def test_color_ext_rules(tmp_path: Path) -> None:
+    css = (
+        ':root[data-mode="dark"] { color-scheme: dark; --bg: #303030; --surface: #181818; '
+        "--ink: #f5f5f5; --primary: #2b5fb8; --cta-bg: #2558b0; --a: #ff0000; --b: #00ff00; "
+        "--c: #0000ff; --d: #ff00ff; --e: #00ffff; --f: #ffff00; --g: #ff8800; }\n"
+        ".box { color: #ff0000; }\n"
+    )
+    rules = _rules(tmp_path, _doc("", css=css))
+    assert {"CLR001", "CLR002", "CLR003", "CLR006", "CLR007", "CLR008"} <= rules
+
+
+def test_layout_rules(tmp_path: Path) -> None:
+    css = "body { min-height: 140vh; }\n"
+    body = '<div data-scroll-region="primary"><div data-scroll-region="inner"></div></div>'
+    rules = _rules(tmp_path, _doc(body, css=css))
+    assert {"LAY001", "LAY002", "LAY003"} <= rules
+
+
+def test_icons_nav_rules(tmp_path: Path) -> None:
+    css = '[data-cta="primary"] { height: 32px; }\n'
+    body = (
+        '<button id="rail-toggle">x</button>'
+        '<nav><a href="#view1">🚀</a></nav>'
+        '<button><svg viewBox="0 0 16 16" fill="none" stroke="red" stroke-width="2"></svg></button>'
+    )
+    rules = _rules(tmp_path, _doc(body, css=css))
+    assert {
+        "ICO001",
+        "ICO002",
+        "ICO003",
+        "ICO004",
+        "ICO006",
+        "NAV001",
+        "NAV002",
+        "NAV003",
+        "NAV004",
+    } <= rules
+
+
+def test_type_flow_rules(tmp_path: Path) -> None:
+    css = (
+        "body { font-size: 12px; line-height: 1.2; max-width: 90ch; }\n"
+        "h1 { font-size: 18px; } h2 { font-size: 24px; }\n"
+        '[data-mode="dark"] { font-weight: 300; }\n'
+    )
+    body = (
+        "<h2>Bad heading.</h2>"
+        '<time datetime="2026/01/01">Jan 1</time>'
+        '<nav><a href="#a" data-priority="2">A</a><a href="#b" data-priority="1">B</a></nav>'
+        '<div data-panel="1"></div>'
+        '<a data-cta="primary" data-priority="5" href="mailto:a@b.com">Email</a>'
+        '<div data-flow-next="#missing"></div>'
+        '<script src="https://giscus.app/client.js"></script>'
+    )
+    head = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">'
+    rules = _rules(tmp_path, _doc(body, css=css, head=head), rel="dist/index.html")
+    assert {
+        "TYP001",
+        "TYP002",
+        "TYP003",
+        "TYP004",
+        "TYP005",
+        "TYP006",
+        "FLW003",
+        "FLW004",
+        "FLW005",
+        "FLW006",
+    } <= rules
+
+
+def test_dist_audit_rules_and_config(tmp_path: Path) -> None:
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
+    (tmp_path / "web-lint.toml").write_text(
+        'forbidden_phrases = ["SecretProject"]\n'
+        "max_js_bytes = 5\nmax_css_bytes = 5\nmax_image_bytes = 5\n",
+        encoding="utf-8",
+    )
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "app.js").write_text("console.log('123456');", encoding="utf-8")
+    (dist / "app.css").write_text("body { margin: 0; }", encoding="utf-8")
+    (dist / "pic.png").write_bytes(b"1234567890")
+    (dist / "_headers").write_text("X-Frame-Options: DENY\n", encoding="utf-8")
+    body = (
+        "<h3>Skipped</h3>"
+        "<p>SecretProject passionate full-stack TODO: John Doe</p>"
+        '<a href="tel:123" target="_blank">Call</a>'
+        '<a href="/missing.html">Broken</a>'
+        '<img src="pic.png">'
+        '<div class="project-card">No link</div>'
+        '<progress value="50" max="100"></progress>'
+        '<script src="app.js"></script>'
+        '<script type="application/ld+json">{bad json}</script>'
+    )
+    head = '<link rel="stylesheet" href="app.css"><meta name="robots" content="noindex">'
+    rules = _rules(tmp_path, _doc(body, head=head), rel="dist/index.html")
+    assert {
+        "SEO002",
+        "SEO003",
+        "SEO004",
+        "SEO005",
+        "SEO006",
+        "A11Y002",
+        "A11Y003",
+        "SEC001",
+        "SEC002",
+        "SEC003",
+        "SLP101",
+        "SLP102",
+        "SLP104",
+        "SLP105",
+        "PRF001",
+        "LNK001",
+        "AST001",
+        "AST002",
+        "AST003",
+    } <= rules

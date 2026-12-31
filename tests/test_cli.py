@@ -56,6 +56,7 @@ def test_check_clean_exits_zero(
 def test_check_findings_exit_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
     target = tmp_path / "a.html"
     target.write_text("<p>hi</p>\n", encoding="utf-8")
     monkeypatch.setattr(web_lint.cli, "check_file", lambda path: [_finding(path)])
@@ -138,6 +139,7 @@ def test_agy_finding_emits_overwrite_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / ".web-lint").write_text("", encoding="utf-8")
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
     target = tmp_path / "a.html"
     target.write_text("<p>hi</p>\n", encoding="utf-8")
     monkeypatch.setattr(web_lint.cli, "check_file", lambda path: [_finding(path)])
@@ -149,6 +151,7 @@ def test_agy_finding_emits_overwrite_result(
 def test_agy_clean_emits_empty_object(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
     (tmp_path / ".web-lint").write_text("", encoding="utf-8")
     target = tmp_path / "a.html"
     target.write_text("<p>hi</p>\n", encoding="utf-8")
@@ -174,3 +177,27 @@ def test_hook_unsupported_suffix_is_silent(
     monkeypatch.setattr(web_lint.cli, "check_file", lambda path: [_finding(path)])
     code, out, err = _hook(monkeypatch, capsys, _claude_payload(target), "claude")
     assert (code, out, err) == (0, "", "")
+
+
+def test_check_skips_unmarked_files_and_lints_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unmarked = tmp_path / "a.html"
+    unmarked.write_text("<p>hi</p>\n", encoding="utf-8")
+    monkeypatch.setattr(web_lint.cli, "check_file", lambda path: [_finding(path)])
+    assert main(["check", str(unmarked), "--root", str(tmp_path)]) == 0
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
+    assert main(["check", str(unmarked), "--root", str(tmp_path)]) == 1
+
+
+def test_check_excludes_dist_in_parent_scan_but_allows_explicit_dist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".web-lint").write_text("", encoding="utf-8")
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    dist_file = dist_dir / "index.html"
+    dist_file.write_text("<p>hi</p>\n", encoding="utf-8")
+    monkeypatch.setattr(web_lint.cli, "check_file", lambda path: [_finding(path)])
+    assert main(["check", str(tmp_path), "--root", str(tmp_path)]) == 0
+    assert main(["check", str(dist_dir), "--root", str(tmp_path)]) == 1

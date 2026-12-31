@@ -10,11 +10,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from web_lint.config import MARKER_NAME
 from web_lint.css import is_supported_file
 from web_lint.models import Finding
 from web_lint.rules import check_file
 
-MARKER_NAME = ".web-lint"
 _MAX_HOOK_LINES = 30
 
 _EXCLUDE = frozenset(
@@ -36,20 +36,38 @@ _EXCLUDE = frozenset(
 )
 
 
+def _is_marked(path: Path) -> bool:
+    marker = _find_marker(path)
+    return marker is not None and _marker_allows(path, marker)
+
+
+def _collect_dir(directory: Path) -> list[Path]:
+    exclude = _EXCLUDE - {"dist"} if "dist" in directory.parts else _EXCLUDE
+    matched: list[Path] = []
+    for p in directory.rglob("*"):
+        if not p.is_file() or not is_supported_file(p):
+            continue
+        rel_parts = p.relative_to(directory).parts
+        if set(rel_parts) & exclude:
+            continue
+        resolved = p.resolve()
+        if _is_marked(resolved):
+            matched.append(resolved)
+    return matched
+
+
 def collect_files(targets: list[Path]) -> list[Path]:
-    """Recursively gather supported HTML and CSS files under *targets*."""
+    """Recursively gather marked HTML, Astro, and CSS files under *targets*."""
     found: set[Path] = set()
     for t in targets:
         resolved = t.resolve()
         if not resolved.exists():
             continue
         if resolved.is_file():
-            if is_supported_file(resolved):
+            if is_supported_file(resolved) and _is_marked(resolved):
                 found.add(resolved)
         elif resolved.is_dir():
-            for p in resolved.rglob("*"):
-                if p.is_file() and not (set(p.parts) & _EXCLUDE) and is_supported_file(p):
-                    found.add(p.resolve())
+            found.update(_collect_dir(resolved))
     return sorted(found)
 
 
@@ -182,16 +200,24 @@ def _hook_silent(agy: bool) -> int:
     return 0
 
 
-def _run_hook(args: argparse.Namespace) -> int:
+def _parse_hook_payload() -> dict[str, Any] | None:
     raw = sys.stdin.read().strip()
     if not raw:
-        return 0
+        return {}
     try:
         data: object = json.loads(raw)
     except json.JSONDecodeError as exc:
         print(f"web-lint hook invalid JSON: {exc}", file=sys.stderr)
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def _run_hook(args: argparse.Namespace) -> int:
+    payload = _parse_hook_payload()
+    if payload is None:
         return 2
-    payload: dict[str, Any] = data if isinstance(data, dict) else {}
+    if not payload:
+        return 0
 
     target = args.target
     if target == "auto":
@@ -202,15 +228,12 @@ def _run_hook(args: argparse.Namespace) -> int:
         return _hook_silent(agy)
 
     raw_path = _hook_path(payload, agy)
-    if not raw_path:
-        return _hook_silent(agy)
-    file_path = Path(raw_path)
-    if not file_path.is_file() or not is_supported_file(file_path):
+    file_path = Path(raw_path) if raw_path else None
+    if file_path is None or not file_path.is_file() or not is_supported_file(file_path):
         return _hook_silent(agy)
 
     resolved = file_path.resolve()
-    marker = _find_marker(resolved)
-    if marker is None or not _marker_allows(resolved, marker):
+    if not _is_marked(resolved):
         return _hook_silent(agy)
 
     findings = check_file(resolved)

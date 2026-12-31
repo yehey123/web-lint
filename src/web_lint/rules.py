@@ -7,8 +7,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from web_lint.color import contrast_ratio, oklch_lc, parse_color
+from web_lint.config import is_dist_path, is_full_doc, load_config
 from web_lint.css import Decl, Doc, load
+from web_lint.html_scan import parse_html
 from web_lint.models import Finding
+from web_lint.rules_color_ext import check_color_ext
+from web_lint.rules_dist_audit import check_dist_audit
+from web_lint.rules_icons_nav import check_icons_nav
+from web_lint.rules_layout import check_layout
+from web_lint.rules_type_flow import check_type_flow
 
 SPACING_SCALE_PX: tuple[float, ...] = (0.0, 4.0, 8.0, 16.0, 24.0, 32.0, 48.0)
 _SPACING_SCALE_TEXT = ", ".join(f"{v:g}" for v in SPACING_SCALE_PX)
@@ -156,7 +163,7 @@ def _classify_part(part: str) -> tuple[str, str] | None:
     if mode_match is None:
         return None
     if re.search(r"[\s>+~]", _ATTR_RE.sub("", text)):
-        return None  # has a descendant or combinator part
+        return None
     kind = "base" if len(_ATTR_RE.findall(text)) == 1 else "variant"
     return kind, mode_match.group(2).lower()
 
@@ -190,6 +197,32 @@ def _base_tokens(model: _Model, mode: str) -> dict[str, Decl]:
     return {**model.root, **own}
 
 
+def _check_clr005_pair(
+    mode: str,
+    fg_name: str,
+    fg_decl: Decl,
+    bg_name: str,
+    tokens: dict[str, Decl],
+    root: dict[str, Decl],
+    rep: _Report,
+) -> None:
+    fg = _color(fg_decl, root)
+    bg_decl = tokens.get(bg_name)
+    if fg is None or bg_decl is None:
+        return
+    bg = _color(bg_decl, root)
+    if bg is None:
+        return
+    ratio = contrast_ratio(fg, bg)
+    if ratio < 4.5:
+        rep.add(
+            fg_decl.line,
+            fg_decl.col,
+            "CLR005",
+            f"{fg_name} on {bg_name} contrast is {ratio:.2f} in {mode} base; minimum is 4.50",
+        )
+
+
 def _check_clr005(model: _Model, rep: _Report) -> None:
     for mode in model.modes:
         tokens = _base_tokens(model, mode)
@@ -197,25 +230,8 @@ def _check_clr005(model: _Model, rep: _Report) -> None:
             fg_decl = tokens.get(fg_name)
             if fg_decl is None:
                 continue
-            fg = _color(fg_decl, model.root)
-            if fg is None:
-                continue
             for bg_name in bg_names:
-                bg_decl = tokens.get(bg_name)
-                if bg_decl is None:
-                    continue
-                bg = _color(bg_decl, model.root)
-                if bg is None:
-                    continue
-                ratio = contrast_ratio(fg, bg)
-                if ratio < 4.5:
-                    rep.add(
-                        fg_decl.line,
-                        fg_decl.col,
-                        "CLR005",
-                        f"{fg_name} on {bg_name} contrast is {ratio:.2f} in {mode} base; "
-                        "minimum is 4.50",
-                    )
+                _check_clr005_pair(mode, fg_name, fg_decl, bg_name, tokens, model.root, rep)
 
 
 def _check_clr009(model: _Model, rep: _Report) -> None:
@@ -324,6 +340,38 @@ def _check_clr012(doc: Doc, model: _Model, rep: _Report) -> None:
             )
 
 
+def _check_cta_surface(
+    bg_decl: Decl,
+    bg: tuple[float, float, float],
+    lightness: float,
+    surface_decl: Decl | None,
+    root: dict[str, Decl],
+    label: str,
+    rep: _Report,
+) -> None:
+    if surface_decl is None:
+        return
+    surface = _color(surface_decl, root)
+    if surface is None:
+        return
+    delta = abs(lightness - oklch_lc(surface)[0])
+    if delta < 0.35:
+        rep.add(
+            bg_decl.line,
+            bg_decl.col,
+            "CTA001",
+            f"{label} --cta-bg lightness differs from --surface by {delta:.3f}; minimum is 0.350",
+        )
+    ratio = contrast_ratio(bg, surface)
+    if ratio < 3.0:
+        rep.add(
+            bg_decl.line,
+            bg_decl.col,
+            "CTA001",
+            f"{label} --cta-bg contrast against --surface is {ratio:.2f}; minimum is 3.00",
+        )
+
+
 def _check_cta_tokens(
     tokens: dict[str, Decl],
     own: dict[str, Decl],
@@ -343,39 +391,18 @@ def _check_cta_tokens(
             "CTA001",
             f"{label} --cta-bg chroma is {chroma:.4f}; minimum is 0.09",
         )
-    surface_decl = tokens.get("--surface")
-    if surface_decl is not None:
-        surface = _color(surface_decl, root)
-        if surface is not None:
-            delta = abs(lightness - oklch_lc(surface)[0])
-            if delta < 0.35:
-                rep.add(
-                    bg_decl.line,
-                    bg_decl.col,
-                    "CTA001",
-                    f"{label} --cta-bg lightness differs from --surface by {delta:.3f}; "
-                    "minimum is 0.350",
-                )
-            ratio = contrast_ratio(bg, surface)
-            if ratio < 3.0:
-                rep.add(
-                    bg_decl.line,
-                    bg_decl.col,
-                    "CTA001",
-                    f"{label} --cta-bg contrast against --surface is {ratio:.2f}; minimum is 3.00",
-                )
+    _check_cta_surface(bg_decl, bg, lightness, tokens.get("--surface"), root, label, rep)
     ink_decl = tokens.get("--cta-ink")
-    if ink_decl is not None:
-        ink = _color(ink_decl, root)
-        if ink is not None:
-            ratio = contrast_ratio(ink, bg)
-            if ratio < 4.5:
-                rep.add(
-                    bg_decl.line,
-                    bg_decl.col,
-                    "CTA001",
-                    f"{label} --cta-ink on --cta-bg contrast is {ratio:.2f}; minimum is 4.50",
-                )
+    ink = _color(ink_decl, root) if ink_decl is not None else None
+    if ink is not None:
+        ratio = contrast_ratio(ink, bg)
+        if ratio < 4.5:
+            rep.add(
+                bg_decl.line,
+                bg_decl.col,
+                "CTA001",
+                f"{label} --cta-ink on --cta-bg contrast is {ratio:.2f}; minimum is 4.50",
+            )
 
 
 def _check_cta001(model: _Model, rep: _Report) -> None:
@@ -387,9 +414,7 @@ def _check_cta001(model: _Model, rep: _Report) -> None:
     for variant in model.variants:
         if "--cta-bg" in variant.own:
             tokens = {**_base_tokens(model, variant.mode), **variant.own}
-            _check_cta_tokens(
-                tokens, variant.own, model.root, f"{variant.mode} variant", rep
-            )
+            _check_cta_tokens(tokens, variant.own, model.root, f"{variant.mode} variant", rep)
 
 
 def _check_cta002(doc: Doc, rep: _Report) -> None:
@@ -400,9 +425,7 @@ def _check_cta002(doc: Doc, rep: _Report) -> None:
         for decl in rule.decls:
             if decl.prop not in _BG_PROPS:
                 continue
-            if _CTA_BG_RE.search(decl.value) and not all(
-                _PRIMARY_CTA_RE.search(p) for p in parts
-            ):
+            if _CTA_BG_RE.search(decl.value) and not all(_PRIMARY_CTA_RE.search(p) for p in parts):
                 rep.add(
                     decl.line,
                     decl.col,
@@ -419,7 +442,7 @@ def _check_cta002(doc: Doc, rep: _Report) -> None:
                     decl.line,
                     decl.col,
                     "CTA002",
-                    f"button {decl.prop} is {decl.value}; only data-cta=\"primary\" may fill "
+                    f'button {decl.prop} is {decl.value}; only data-cta="primary" may fill '
                     "buttons with a brand colour",
                 )
 
@@ -436,12 +459,12 @@ def _check_cta003(doc: Doc, rep: _Report) -> None:
         )
 
 
-def _check_spc001(doc: Doc, rep: _Report) -> None:
+def _check_spc001(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
     for rule in doc.rules:
         for decl in rule.decls:
             if not _is_spacing(decl.prop):
                 continue
-            for literal, px in _lengths(_strip_vars(decl.value)):
+            for literal, px in _lengths(_strip_vars(_resolve(decl.value, root))):
                 if not _on_scale(abs(px)):
                     rep.add(
                         decl.line,
@@ -482,6 +505,28 @@ def _check_spc002(model: _Model, rep: _Report) -> None:
         )
 
 
+def _record_spc003_decl(
+    key: str,
+    decl: Decl,
+    values: set[float],
+    root: dict[str, Decl],
+    rep: _Report,
+) -> None:
+    for _literal, px in _lengths(_strip_vars(_resolve(decl.value, root))):
+        value = round(abs(px), 6)
+        if value == 0 or value in values:
+            continue
+        values.add(value)
+        if len(values) == _MAX_SPACING_VALUES + 1:
+            rep.add(
+                decl.line,
+                decl.col,
+                "SPC003",
+                f"{key} uses {len(values)} distinct non-zero spacing values; limit is "
+                f"{_MAX_SPACING_VALUES} (new value {value:g}px)",
+            )
+
+
 def _check_spc003(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
     groups: dict[str, set[float]] = {}
     for rule in doc.rules:
@@ -493,37 +538,31 @@ def _check_spc003(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
         key = found.group(0)
         values = groups.setdefault(key, set())
         for decl in rule.decls:
-            if not _is_spacing(decl.prop):
-                continue
-            for _literal, px in _lengths(_strip_vars(_resolve(decl.value, root))):
-                value = round(abs(px), 6)
-                if value == 0 or value in values:
-                    continue
-                values.add(value)
-                if len(values) == _MAX_SPACING_VALUES + 1:
-                    rep.add(
-                        decl.line,
-                        decl.col,
-                        "SPC003",
-                        f"{key} uses {len(values)} distinct non-zero spacing values; limit is "
-                        f"{_MAX_SPACING_VALUES} (new value {value:g}px)",
-                    )
+            if _is_spacing(decl.prop):
+                _record_spc003_decl(key, decl, values, root, rep)
+
+
+def _extract_font_and_margin(
+    decls: tuple[Decl, ...], root: dict[str, Decl]
+) -> tuple[float | None, float | None, Decl | None]:
+    font_px: float | None = None
+    margin_px: float | None = None
+    margin_decl: Decl | None = None
+    for decl in decls:
+        if decl.prop == "font-size":
+            font_px = _single_px(_resolve(decl.value, root))
+        elif decl.prop == "margin-bottom":
+            margin_decl = decl
+            margin_px = _single_px(_resolve(decl.value, root))
+        elif decl.prop == "margin":
+            margin_decl = decl
+            margin_px = _shorthand_bottom_px(_resolve(decl.value, root))
+    return font_px, margin_px, margin_decl
 
 
 def _check_spc004(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
     for rule in doc.rules:
-        font_px: float | None = None
-        margin_px: float | None = None
-        margin_decl: Decl | None = None
-        for decl in rule.decls:
-            if decl.prop == "font-size":
-                font_px = _single_px(_resolve(decl.value, root))
-            elif decl.prop == "margin-bottom":
-                margin_decl = decl
-                margin_px = _single_px(_resolve(decl.value, root))
-            elif decl.prop == "margin":
-                margin_decl = decl
-                margin_px = _shorthand_bottom_px(_resolve(decl.value, root))
+        font_px, margin_px, margin_decl = _extract_font_and_margin(rule.decls, root)
         if font_px is None or margin_px is None or margin_decl is None:
             continue
         if margin_px == 0 or font_px < 20:
@@ -538,12 +577,12 @@ def _check_spc004(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
             )
 
 
-def _check_spc005(doc: Doc, rep: _Report) -> None:
+def _check_spc005(doc: Doc, root: dict[str, Decl], rep: _Report) -> None:
     for rule in doc.rules:
         for decl in rule.decls:
             if decl.prop not in _HEIGHT_PROPS:
                 continue
-            for match in _PX_LITERAL_RE.finditer(_strip_vars(decl.value)):
+            for match in _PX_LITERAL_RE.finditer(_strip_vars(_resolve(decl.value, root))):
                 value = float(match.group(1))
                 if value >= 16 and value % 4 != 0:
                     rep.add(
@@ -553,6 +592,58 @@ def _check_spc005(doc: Doc, rep: _Report) -> None:
                         f"{decl.prop} {match.group(0)} is not a multiple of 4; literals of "
                         "16px and above must be",
                     )
+
+
+_COMMENT_DIRECTIVE_RE = re.compile(r"<!--(.*?)-->|/\*(.*?)\*/", re.DOTALL)
+_IGNORE_PREFIX_RE = re.compile(r"web-lint\s*:\s*ignore\b", re.IGNORECASE)
+_IGNORE_VALID_RE = re.compile(
+    r"^\s*web-lint\s*:\s*ignore\s*\[([^\]]+)\]\s*--\s*(.+?)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _next_non_blank_line(lines: list[str], start_line: int) -> int:
+    for idx in range(start_line, len(lines)):
+        if lines[idx].strip():
+            return idx + 1
+    return start_line
+
+
+def _parse_suppressions(path: Path, rep: _Report) -> dict[int, set[str]]:
+    """Parse inline web-lint: ignore[RULE1,RULE2] -- reason comments."""
+    source = path.read_text(encoding="utf-8", errors="replace")
+    lines = source.splitlines()
+    suppressed: dict[int, set[str]] = {}
+    for match in _COMMENT_DIRECTIVE_RE.finditer(source):
+        body = match.group(1) if match.group(1) is not None else match.group(2)
+        if not _IGNORE_PREFIX_RE.search(body):
+            continue
+        start_offset = match.start()
+        line = source.count("\n", 0, start_offset) + 1
+        col = start_offset - source.rfind("\n", 0, start_offset)
+        valid = _IGNORE_VALID_RE.match(body)
+        if valid is None:
+            rep.add(
+                line,
+                col,
+                "SUPP001",
+                "malformed ignore directive; expected web-lint: ignore[RULE,...] -- reason",
+            )
+            continue
+        rules = {r.strip().upper() for r in valid.group(1).split(",") if r.strip()}
+        reason = valid.group(2).strip()
+        if not rules or not reason:
+            rep.add(
+                line,
+                col,
+                "SUPP001",
+                "malformed ignore directive; expected non-empty rule list and reason",
+            )
+            continue
+        suppressed.setdefault(line, set()).update(rules)
+        target_line = _next_non_blank_line(lines, line)
+        suppressed.setdefault(target_line, set()).update(rules)
+    return suppressed
 
 
 def check_file(path: Path) -> list[Finding]:
@@ -568,9 +659,28 @@ def check_file(path: Path) -> list[Finding]:
     _check_cta001(model, rep)
     _check_cta002(doc, rep)
     _check_cta003(doc, rep)
-    _check_spc001(doc, rep)
+    _check_spc001(doc, model.root, rep)
     _check_spc002(model, rep)
     _check_spc003(doc, model.root, rep)
     _check_spc004(doc, model.root, rep)
-    _check_spc005(doc, rep)
-    return sorted(rep.findings, key=lambda f: (f.line, f.col, f.rule))
+    _check_spc005(doc, model.root, rep)
+    check_color_ext(doc, model, rep)
+    cfg = load_config(path)
+    is_dist = is_dist_path(path, cfg)
+    html_doc = None
+    full_doc = False
+    if doc.is_html:
+        raw_text = path.read_text(encoding="utf-8", errors="ignore")
+        full_doc = is_full_doc(raw_text)
+        html_doc = parse_html(raw_text)
+        check_layout(doc, html_doc, full_doc, rep)
+        check_icons_nav(doc, html_doc, full_doc, rep)
+        check_dist_audit(path, html_doc, full_doc, is_dist, cfg, rep)
+    check_type_flow(path, doc, html_doc, full_doc, is_dist, cfg, rep)
+    suppressed = _parse_suppressions(path, rep)
+    filtered = [
+        f
+        for f in rep.findings
+        if f.rule == "SUPP001" or f.rule.upper() not in suppressed.get(f.line, set())
+    ]
+    return sorted(filtered, key=lambda f: (f.line, f.col, f.rule))
