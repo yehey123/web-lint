@@ -146,6 +146,9 @@ def _check_sec_links(html_doc: HtmlDoc, rep: _Reporter) -> None:
             rep.add(el.line, el.col, "SEC003", '<a target="_blank"> must include rel="noopener"')
 
 
+_JOB_GRADE_RE = re.compile(r"\bEngineer\s+(?:I|II|III|IV|V)\b")
+
+
 def _check_sec(
     path: Path,
     html_doc: HtmlDoc,
@@ -158,6 +161,8 @@ def _check_sec(
     for phrase in (*_CV_BANS, *cfg.forbidden_phrases):
         if phrase and phrase in scope_text:
             rep.add(1, 1, "SEC001", f'forbidden CV/disclosure phrase "{phrase}"')
+    if m := _JOB_GRADE_RE.search(scope_text):
+        rep.add(1, 1, "SEC001", f'forbidden CV job-grade "{m.group(0)}"')
     if _PHONE_RE.search(html_doc.raw_text):
         rep.add(1, 1, "SEC002", "phone number pattern disallowed in HTML")
     _check_sec_links(html_doc, rep)

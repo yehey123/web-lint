@@ -138,3 +138,19 @@ def test_dist_audit_rules_and_config(tmp_path: Path) -> None:
         "AST002",
         "AST003",
     } <= rules
+
+
+def test_sec001_job_grade_and_lay004_lay005(tmp_path: Path) -> None:
+    """Verify SEC001 job-grade ladder, LAY004 mobile overflow, and LAY005 max-width."""
+    html = (
+        "<!doctype html><html><head><style>\n"
+        "[data-scroll-region='primary'] { overflow-y: auto; overscroll-behavior: contain; }\n"
+        'html[data-viewport="390"] .rail { display: flex; flex-direction: row; width: 380px; }\n'
+        "</style></head><body>\n"
+        "<main data-scroll-region='primary'><p>Engineer II</p></main>\n"
+        "</body></html>\n"
+    )
+    p = tmp_path / "index.html"
+    p.write_text(html, encoding="utf-8")
+    rules = {d.rule for d in check_file(p)}
+    assert {"SEC001", "LAY004", "LAY005"} <= rules

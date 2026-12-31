@@ -1,15 +1,19 @@
-"""Layout and scroll-region rules (LAY001-LAY003) for web-lint."""
+"""Layout and scroll-region rules (LAY001-LAY005) for web-lint."""
 
 from __future__ import annotations
 
 import re
 from typing import Protocol
 
-from web_lint.css import Doc
+from web_lint.css import Doc, Rule
 from web_lint.html_scan import HtmlDoc
 
 _VH_RE = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))\s*d?vh\b", re.IGNORECASE)
 _HTML_BODY_SEL_RE = re.compile(r"(?:^|,)\s*(?:html|body)\b", re.IGNORECASE)
+_PX_VAL_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*px$", re.IGNORECASE)
+_REM_VAL_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*rem$", re.IGNORECASE)
+_MOBILE_VP_RE = re.compile(r"""data-viewport\s*=\s*["']?390["']?""", re.IGNORECASE)
+_RAIL_SEL_RE = re.compile(r"\.(?:nav-)?rail\b", re.IGNORECASE)
 
 
 class _Reporter(Protocol):
@@ -79,9 +83,62 @@ def _check_lay003(doc: Doc, html_doc: HtmlDoc, rep: _Reporter) -> None:
                 )
 
 
+def _check_lay004_rule(rule: Rule, rep: _Reporter) -> None:
+    for decl in rule.decls:
+        if decl.prop in ("width", "min-width"):
+            m = _PX_VAL_RE.match(decl.value.strip())
+            if m and float(m.group(1)) > 358.0:
+                msg = f"{rule.selector} {decl.prop}: {decl.value} exceeds 358px in 390px mode"
+                rep.add(decl.line, decl.col, "LAY004", msg)
+    if _RAIL_SEL_RE.search(rule.selector):
+        props = {d.prop: d.value.lower() for d in rule.decls}
+        if (
+            props.get("display") == "flex"
+            and "row" in props.get("flex-direction", "")
+            and "wrap" not in props.get("flex-wrap", "")
+        ):
+            msg = f"{rule.selector} single-row flex rail without flex-wrap or CSS Grid"
+            rep.add(rule.line, 1, "LAY004", msg)
+
+
+def _check_lay004(doc: Doc, rep: _Reporter) -> None:
+    for rule in doc.rules:
+        if _MOBILE_VP_RE.search(rule.selector):
+            _check_lay004_rule(rule, rep)
+
+
+def _is_bounded_max_width(val: str) -> bool:
+    v = val.strip()
+    if m := _PX_VAL_RE.match(v):
+        return float(m.group(1)) <= 1680.0
+    if m := _REM_VAL_RE.match(v):
+        return float(m.group(1)) <= 105.0
+    return False
+
+
+def _check_lay005(doc: Doc, html_doc: HtmlDoc, rep: _Reporter) -> None:
+    has_primary = any(el.attrs.get("data-scroll-region") == "primary" for el in html_doc.elements)
+    if not has_primary:
+        return
+    for rule in doc.rules:
+        if _MOBILE_VP_RE.search(rule.selector) or 'data-viewport="1024"' in rule.selector:
+            continue
+        for decl in rule.decls:
+            if decl.prop == "max-width" and _is_bounded_max_width(decl.value):
+                return
+    rep.add(
+        1,
+        1,
+        "LAY005",
+        "[data-scroll-region='primary'] document lacks bounded max-width (<= 1680px / 105rem)",
+    )
+
+
 def check_layout(doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
-    """Run LAY001-LAY003 layout checks."""
+    """Run LAY001-LAY005 layout checks."""
     if full_doc:
         _check_lay001(doc, html_doc, rep)
         _check_lay003(doc, html_doc, rep)
+        _check_lay005(doc, html_doc, rep)
     _check_lay002(html_doc, rep)
+    _check_lay004(doc, rep)
