@@ -134,11 +134,15 @@ def _check_lay005(doc: Doc, html_doc: HtmlDoc, rep: _Reporter) -> None:
     )
 
 
-def check_layout(doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter) -> None:
+def check_layout(
+    doc: Doc, html_doc: HtmlDoc, full_doc: bool, rep: _Reporter, is_astro_layout: bool = False
+) -> None:
     """Run LAY001-LAY005 layout checks."""
     if full_doc:
-        _check_lay001(doc, html_doc, rep)
+        if not is_astro_layout:
+            _check_lay001(doc, html_doc, rep)
         _check_lay003(doc, html_doc, rep)
-        _check_lay005(doc, html_doc, rep)
+        if not is_astro_layout:
+            _check_lay005(doc, html_doc, rep)
     _check_lay002(html_doc, rep)
     _check_lay004(doc, rep)

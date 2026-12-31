@@ -187,3 +187,44 @@ def test_flw001_require_primary_cta(tmp_path: Path) -> None:
     assert "FLW002" not in _rules(tmp_path, html)
     (tmp_path / "web-lint.toml").write_text("require_primary_cta = true\n", encoding="utf-8")
     assert "FLW001" in _rules(tmp_path, html)
+
+
+def test_lnk002_ignores_head_and_json_ld(tmp_path: Path) -> None:
+    """Verify LNK002 ignores URLs inside <head> and <script> JSON-LD blocks."""
+    html = (
+        '<!doctype html><html lang="en"><head>'
+        '<meta property="og:url" content="https://example.com">'
+        '<script type="application/ld+json">{"@context":"https://schema.org"}</script>'
+        "</head><body><main><h1>Hi</h1></main></body></html>"
+    )
+    assert "LNK002" not in _rules(tmp_path, html)
+
+
+def test_astro_dynamic_nav_and_slot_layout(tmp_path: Path) -> None:
+    """Verify .astro dynamic aria-current and <slot /> layout exemptions keep .html strict."""
+    astro_nav = tmp_path / "Sidebar.astro"
+    astro_nav.write_text(
+        '<nav><a href="/" aria-current={activeTab === "overview" ? "page" : undefined}>'
+        "Home</a></nav>",
+        encoding="utf-8",
+    )
+    assert "NAV003" not in {f.rule for f in check_file(astro_nav)}
+
+    html_nav = tmp_path / "nav.html"
+    html_nav.write_text('<nav><a href="/">Home</a></nav>', encoding="utf-8")
+    assert "NAV003" in {f.rule for f in check_file(html_nav)}
+
+    layout_body = (
+        '<!doctype html><html lang="en"><head><title>Layout</title></head>'
+        '<body><nav><a href="/" aria-current="page">Home</a></nav>'
+        '<main data-scroll-region="primary"><slot /></main></body></html>'
+    )
+    astro_layout = tmp_path / "BaseLayout.astro"
+    astro_layout.write_text(layout_body, encoding="utf-8")
+    astro_rules = {f.rule for f in check_file(astro_layout)}
+    assert not ({"A11Y002", "LAY001", "LAY005", "FLW001"} & astro_rules)
+
+    html_layout = tmp_path / "page.html"
+    html_layout.write_text(layout_body, encoding="utf-8")
+    html_rules = {f.rule for f in check_file(html_layout)}
+    assert {"A11Y002", "LAY001", "LAY005"} <= html_rules

@@ -669,13 +669,22 @@ def check_file(path: Path) -> list[Finding]:
     is_dist = is_dist_path(path, cfg)
     html_doc = None
     full_doc = False
+    is_astro = path.suffix.lower() == ".astro"
+    is_astro_layout = False
     if doc.is_html:
         raw_text = path.read_text(encoding="utf-8", errors="ignore")
+        if is_astro:
+            from web_lint.css import _blank_astro_frontmatter
+
+            raw_text = _blank_astro_frontmatter(raw_text)
+            is_astro_layout = "<slot" in raw_text
         full_doc = is_full_doc(raw_text)
         html_doc = parse_html(raw_text)
-        check_layout(doc, html_doc, full_doc, rep)
-        check_icons_nav(doc, html_doc, full_doc, rep)
-        check_dist_audit(path, html_doc, full_doc, is_dist, cfg, rep)
+        check_layout(doc, html_doc, full_doc, rep, is_astro_layout=is_astro_layout)
+        check_icons_nav(doc, html_doc, full_doc, rep, is_astro=is_astro)
+        check_dist_audit(
+            path, html_doc, full_doc, is_dist, cfg, rep, is_astro_layout=is_astro_layout
+        )
     check_type_flow(path, doc, html_doc, full_doc, is_dist, cfg, rep)
     suppressed = _parse_suppressions(path, rep)
     filtered = [
