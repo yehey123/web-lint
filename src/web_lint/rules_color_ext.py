@@ -205,14 +205,18 @@ def _check_clr008(doc: Doc, model: _Model, rep: _Reporter) -> None:
 
 
 _CLR013_SEL_RE = re.compile(
-    r"(?:\.(?:pass|is-pass|status-pass|badge-pass)\b|\[data-status\s*=\s*['\"]pass['\"]\])",
+    r"(?:\.(?:pass|fail|is-pass|is-fail|status-pass|status-fail|badge-pass|badge-fail)\b"
+    r"|\[data-status\s*=\s*['\"](?:pass|fail)['\"]\])",
     re.IGNORECASE,
 )
-_CLR013_TOKENS = frozenset({"--ok", "--success", "--cta-bg", "--pass-bg", "--pass-ink"})
+_CLR013_TOKENS = frozenset(
+    {"--ok", "--err", "--success", "--error", "--cta-bg", "--pass-bg", "--fail-bg"}
+)
+_CLR013_BG_PROPS = frozenset({"background", "background-color"})
 
 
 def _check_clr013_decl(decl: Decl, rep: _Reporter) -> None:
-    if decl.prop not in _CLR008_PROPS and decl.prop != "border-color":
+    if decl.prop not in _CLR013_BG_PROPS:
         return
     for var_m in _VAR_RE.finditer(decl.value):
         if var_m.group(1) in _CLR013_TOKENS:
@@ -220,7 +224,7 @@ def _check_clr013_decl(decl: Decl, rep: _Reporter) -> None:
                 decl.line,
                 decl.col,
                 "CLR013",
-                f"Pass state styled with chromatic token {var_m.group(1)}",
+                f"Status row/badge styled with chromatic background token {var_m.group(1)}",
             )
             return
     for lit_m in _COLOR_LIT_RE.finditer(decl.value):
@@ -232,7 +236,7 @@ def _check_clr013_decl(decl: Decl, rep: _Reporter) -> None:
                     decl.line,
                     decl.col,
                     "CLR013",
-                    f"Pass state styled with chromatic color (C={c:.3f} > 0.04)",
+                    f"Status row/badge styled with chromatic background (C={c:.3f} > 0.04)",
                 )
                 return
 
