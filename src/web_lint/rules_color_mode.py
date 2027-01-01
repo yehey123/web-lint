@@ -1,0 +1,168 @@
+"""Colour-mode token checks for web-lint: CLR006 and CLR007."""
+
+from __future__ import annotations
+
+import re
+from typing import Protocol
+
+from web_lint.color import oklch_lch
+from web_lint.color_parse import parse_color
+from web_lint.css_model import Decl
+
+_STATUS_PREFIXES = ("--ok", "--warn", "--err")
+
+VAR_RE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,[^()]*)?\)")
+
+
+class Reporter(Protocol):
+    def add(self, line: int, col: int, rule: str, message: str) -> None: ...
+
+
+class _ModeScope(Protocol):
+    base_own: dict[str, Decl]
+    base_line: int
+
+
+def _resolve_lch(
+    decl: Decl,
+    root: dict[str, Decl],
+    mode_own: dict[str, Decl],
+    depth: int = 0,
+) -> tuple[float, float, float] | None:
+    val = decl.value.strip()
+    if depth < 5:
+        m = VAR_RE.fullmatch(val)
+        if m:
+            target = mode_own.get(m.group(1)) or root.get(m.group(1))
+            if target is not None:
+                return _resolve_lch(target, root, mode_own, depth + 1)
+    rgb = parse_color(val)
+    return oklch_lch(rgb) if rgb is not None else None
+
+
+def _hue_clusters(hues: list[float], span: float = 40.0) -> int:
+    if not hues:
+        return 0
+    ordered = sorted(hues)
+    clusters = 1
+    anchor = ordered[0]
+    for h in ordered[1:]:
+        if h - anchor > span:
+            clusters += 1
+            anchor = h
+    if clusters > 1 and (ordered[0] + 360.0 - anchor) <= span:
+        clusters -= 1
+    return clusters
+
+
+def _min_hue_arc(hues: list[float]) -> float:
+    if len(hues) <= 1:
+        return 0.0
+    ordered = sorted(hues)
+    gaps = [ordered[i + 1] - ordered[i] for i in range(len(ordered) - 1)]
+    gaps.append(ordered[0] + 360.0 - ordered[-1])
+    return 360.0 - max(gaps)
+
+
+def _hue_diff(h1: float, h2: float) -> float:
+    d = abs(h1 - h2) % 360.0
+    return min(d, 360.0 - d)
+
+
+def check_mode_tokens(
+    mode: str,
+    scope: _ModeScope,
+    root: dict[str, Decl],
+    rep: Reporter,
+) -> None:
+    harmony_hues: list[float] = []
+    neutral_hues: list[float] = []
+    chromatic_count = 0
+    for name, decl in scope.base_own.items():
+        if not name.startswith("--"):
+            continue
+        lch = _resolve_lch(decl, root, scope.base_own)
+        if lch is None:
+            continue
+        _, chroma, hue = lch
+        if chroma > 0.28:
+            rep.add(decl.line, decl.col, "CLR003", f"{name} chroma {chroma:.3f} exceeds 0.28")
+        if chroma > 0.03 and not name.startswith("--cta-"):
+            chromatic_count += 1
+            if not name.startswith(_STATUS_PREFIXES):
+                harmony_hues.append(hue)
+        if 0.003 < chroma <= 0.015:
+            neutral_hues.append(hue)
+    _report_mode_counts(mode, scope.base_line, harmony_hues, neutral_hues, chromatic_count, rep)
+
+
+def _report_mode_counts(
+    mode: str,
+    line: int,
+    harmony_hues: list[float],
+    neutral_hues: list[float],
+    chromatic_count: int,
+    rep: Reporter,
+) -> None:
+    if _hue_clusters(harmony_hues) > 3:
+        rep.add(line, 1, "CLR001", f"{mode} mode uses > 3 chromatic hue clusters")
+    if chromatic_count > 6:
+        rep.add(
+            line, 1, "CLR002", f"{mode} mode defines {chromatic_count} chromatic tokens (max 6)"
+        )
+    if _min_hue_arc(neutral_hues) > 90.0:
+        rep.add(line, 1, "CLR004", f"{mode} mode tinted neutrals span > 90 degrees")
+
+
+def _check_clr006_dark(scope: _ModeScope, root: dict[str, Decl], rep: Reporter) -> None:
+    bg = scope.base_own.get("--bg")
+    bg_lch = _resolve_lch(bg, root, scope.base_own) if bg else None
+    if bg is None or bg_lch is None:
+        return
+    if bg_lch[0] > 0.22:
+        rep.add(bg.line, bg.col, "CLR006", f"dark --bg L={bg_lch[0]:.2f} must be <= 0.22")
+    surf = scope.base_own.get("--surface")
+    surf_lch = _resolve_lch(surf, root, scope.base_own) if surf else None
+    if surf_lch is not None and bg_lch[0] > surf_lch[0] + 0.02:
+        rep.add(bg.line, bg.col, "CLR006", "dark --bg L must be <= --surface L + 0.02")
+
+
+def _check_clr006_light(scope: _ModeScope, root: dict[str, Decl], rep: Reporter) -> None:
+    bg = scope.base_own.get("--bg")
+    bg_lch = _resolve_lch(bg, root, scope.base_own) if bg else None
+    if bg is not None and bg_lch is not None and bg_lch[0] < 0.92:
+        rep.add(bg.line, bg.col, "CLR006", f"light --bg L={bg_lch[0]:.2f} must be >= 0.92")
+    ink = scope.base_own.get("--ink")
+    ink_lch = _resolve_lch(ink, root, scope.base_own) if ink else None
+    if ink is not None and ink_lch is not None and ink_lch[0] > 0.25:
+        rep.add(ink.line, ink.col, "CLR006", f"light --ink L={ink_lch[0]:.2f} must be <= 0.25")
+
+
+def check_clr006(mode: str, scope: _ModeScope, root: dict[str, Decl], rep: Reporter) -> None:
+    if mode == "dark":
+        _check_clr006_dark(scope, root, rep)
+    elif mode == "light":
+        _check_clr006_light(scope, root, rep)
+
+
+def check_clr007(mode: str, scope: _ModeScope, root: dict[str, Decl], rep: Reporter) -> None:
+    cta = scope.base_own.get("--cta-bg")
+    if cta is None:
+        return
+    cta_lch = _resolve_lch(cta, root, scope.base_own)
+    if cta_lch is None or cta_lch[1] < 0.05:
+        return
+    for key in ("--primary", "--accent"):
+        acc = scope.base_own.get(key)
+        if acc is None:
+            continue
+        acc_lch = _resolve_lch(acc, root, scope.base_own)
+        if acc_lch is None or acc_lch[1] < 0.05:
+            continue
+        if _hue_diff(cta_lch[2], acc_lch[2]) < 25.0 and abs(cta_lch[0] - acc_lch[0]) < 0.15:
+            rep.add(
+                cta.line,
+                cta.col,
+                "CLR007",
+                f"{mode} --cta-bg and {key} lack >= 25deg hue or >= 0.15 L distinction",
+            )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from web_lint.css import Decl, Doc
+from web_lint.css_model import Decl, Doc
 from web_lint.models import Finding
 from web_lint.rules.values import merge
 

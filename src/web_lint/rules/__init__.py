@@ -62,9 +62,9 @@ def check_file(path: Path) -> list[Finding]:
     if doc.is_html:
         raw_text = path.read_text(encoding="utf-8", errors="ignore")
         if is_astro:
-            from web_lint.css import _blank_astro_frontmatter
+            from web_lint.css import blank_astro_frontmatter
 
-            raw_text = _blank_astro_frontmatter(raw_text)
+            raw_text = blank_astro_frontmatter(raw_text)
             is_astro_layout = "<slot" in raw_text
         full_doc = is_full_doc(raw_text)
         html_doc = parse_html(raw_text)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from web_lint.css import Decl, Doc
+from web_lint.css_model import Decl, Doc
 from web_lint.rules.lengths import (
     NUMBER,
     SPACING_SCALE_PX,

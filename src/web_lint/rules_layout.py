@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Protocol
 
-from web_lint.css import Doc, Rule
+from web_lint.css_model import Doc, Rule
 from web_lint.html_scan import HtmlDoc
 
 _VH_RE = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))\s*d?vh\b", re.IGNORECASE)

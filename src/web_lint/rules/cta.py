@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from web_lint.color import contrast_ratio, oklch_lc
-from web_lint.css import Decl, Doc
+from web_lint.css_model import Decl, Doc
 from web_lint.rules.model import Model, Report, base_tokens, is_button
 from web_lint.rules.values import color, squash
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 
-from web_lint.color import contrast_ratio, oklch_lc, parse_color
-from web_lint.css import Decl, Doc
+from web_lint.color import contrast_ratio, oklch_lc
+from web_lint.color_parse import parse_color
+from web_lint.css_model import Decl, Doc
 from web_lint.rules.model import Model, Report, base_tokens
 from web_lint.rules.values import color
 

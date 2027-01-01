@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from web_lint.color import parse_color
-from web_lint.css import Decl
+from web_lint.color_parse import parse_color
+from web_lint.css_model import Decl
 from web_lint.rules.lengths import single_px
 
 _VAR_RE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,[^()]*)?\)")
